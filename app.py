@@ -2,23 +2,26 @@ import os
 import time
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, Form
+from fastapi import FastAPI, Request, Form, Body
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 from skills_engine import scan_crypto_market, scan_equity_market_async, fetch_market_news_and_ai_brief
+from trading_agent import AGENT
 
 CACHE = {}
-CACHE_TTL = 15  # 15-second live intraday pulse so trader never lags behind!
+CACHE_TTL = 15
 
 
 async def build_market_payload(market: str):
     if market == "CRYPTO":
         items = await scan_crypto_market()
+        # Feed live crypto market tick directly into Autonomous AI Agent
+        if items:
+            await AGENT.process_market_tick(items)
     else:
         items = await scan_equity_market_async(market)
 
-    # Sort by highest conviction & profit potential
     bullish = sorted(
         [x for x in items if x["side"] == "BULLISH"],
         key=lambda x: (x["conviction"], x["strength"]),
@@ -54,22 +57,32 @@ async def build_market_payload(market: str):
         "best_investments": best_investments,
         "all_dots": items,
         "news": news_data["headlines"],
-        "ai_brief": news_data["ai_brief"]
+        "ai_brief": news_data["ai_brief"],
+        "agent": AGENT.status()
     }
     if items:
         CACHE[market] = {"ts": time.time(), "data": payload}
     return payload
 
 
+async def background_agent_loop():
+    while True:
+        try:
+            await build_market_payload("CRYPTO")
+        except Exception:
+            pass
+        await asyncio.sleep(15)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    asyncio.create_task(build_market_payload("CRYPTO"))
+    asyncio.create_task(background_agent_loop())
     asyncio.create_task(build_market_payload("PSX"))
     asyncio.create_task(build_market_payload("WORLD"))
     yield
 
 
-app = FastAPI(title="Nexus OrderBlock Live Terminal", lifespan=lifespan)
+app = FastAPI(title="Nexus OrderBlock Autonomous Terminal", lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "nexus-ob-super-secret-2026"))
 templates = Jinja2Templates(directory="templates")
 
@@ -120,7 +133,28 @@ async def get_market_board(market: str):
 
     now = time.time()
     if market in CACHE and (now - CACHE[market]["ts"] < CACHE_TTL):
-        return JSONResponse(CACHE[market]["data"])
+        data = CACHE[market]["data"]
+        data["agent"] = AGENT.status()
+        return JSONResponse(data)
 
     payload = await build_market_payload(market)
     return JSONResponse(payload)
+
+
+@app.post("/api/agent/config")
+async def update_agent_config(payload: dict = Body(...)):
+    AGENT.configure(payload)
+    return JSONResponse({"ok": True, "agent": AGENT.status()})
+
+
+@app.post("/api/agent/toggle")
+async def toggle_agent(payload: dict = Body(...)):
+    action = payload.get("action", "start")
+    if action == "start":
+        ok, msg = AGENT.start()
+    elif action == "close_all":
+        await AGENT.close_all_now()
+        ok, msg = True, "All positions closed."
+    else:
+        ok, msg = AGENT.stop()
+    return JSONResponse({"ok": ok, "message": msg, "agent": AGENT.status()})
