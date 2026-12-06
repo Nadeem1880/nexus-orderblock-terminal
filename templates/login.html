@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In · Nexus OrderBlock Terminal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-[#06090f] text-slate-100 min-h-screen flex items-center justify-center p-4 font-sans">
+  <div class="w-full max-w-md bg-[#0c121d] border border-slate-800 rounded-2xl p-8 shadow-2xl">
+    <div class="flex items-center gap-3 mb-6">
+      <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-lg">OB</div>
+      <div>
+        <h1 class="text-xl font-bold tracking-tight">OrderBlock.Pro</h1>
+        <p class="text-xs text-slate-400">PSX · Binance Crypto · World Institutional Terminal</p>
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" action="/login" class="space-y-4">
+      <input type="hidden" name="next" value="{{ next }}" />
+      <div>
+        <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1.5">Desk Access Code</label>
+        <input type="password" name="code" placeholder="Enter 4-digit code (Default: 7860)"
+               class="w-full bg-[#06090f] border border-slate-700 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-emerald-500" />
+      </div>
+      <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-lg transition text-sm">
+        Open Live Terminal
+      </button>
+    </form>
+
+    <div class="my-5 flex items-center gap-3 text-xs text-slate-500">
+      <div class="h-px bg-slate-800 flex-1"></div>
+      <span>OR PREVIEW</span>
+      <div class="h-px bg-slate-800 flex-1"></div>
+    </div>
+
+    <form method="POST" action="/login">
+      <input type="hidden" name="next" value="{{ next }}" />
+      <input type="hidden" name="guest" value="1" />
+      <button type="submit" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium py-2.5 rounded-lg transition text-sm">
+        Instant Guest Login (Live Board Preview)
+      </button>
+    </form>
+
+    <p class="mt-6 text-[11px] text-slate-500 text-center">
+      Protected by Whale Trap Shield · 1% Risk Management Suite
+    </p>
+  </div>
+</body>
+</html>
