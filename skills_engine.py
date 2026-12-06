@@ -78,12 +78,8 @@ def fmt_price(val: float) -> float:
 
 
 def compute_ob_from_arrays(open_p, high, low, close, vol, symbol: str, market: str):
-    """
-    Pure NumPy lightweight OrderBlock + Whale Shield + Spot Investment engine.
-    Uses <5 MB RAM so Render Free Tier never hits Exit Code 139 (OOM/Segfault).
-    """
     n = len(close)
-    if n < 25:
+    if n < 20:
         return None
 
     curr_price = float(close[-1])
@@ -284,14 +280,15 @@ def compute_ob_from_arrays(open_p, high, low, close, vol, symbol: str, market: s
 
 async def scan_crypto_market():
     """
-    Fetches top 100 active Binance USDT pairs via data-api.binance.vision (US-unblocked)
-    using pure httpx + NumPy (zero pandas overhead).
+    Tries Binance Vision first; if blocked/empty on US server, automatically falls back
+    to KuCoin Public API (100% US-accessible, same USDT pairs & live prices).
     """
     results = []
     stable_bases = {"USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "EUR", "USD1", "RLUSD", "U"}
 
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        # Attempt 1: Binance Data Vision
+        try:
             resp = await client.get("https://data-api.binance.vision/api/v3/ticker/24hr")
             if resp.status_code == 200:
                 tickers = resp.json()
@@ -305,20 +302,19 @@ async def scan_crypto_market():
                             usdt_pairs.append((sym, base, qvol))
 
                 usdt_pairs.sort(key=lambda x: x[2], reverse=True)
-                top_pairs = usdt_pairs[:100]
                 sem = asyncio.Semaphore(15)
 
-                async def fetch_kline(raw_sym: str, base: str):
+                async def fetch_bv(raw_sym: str, base: str):
                     async with sem:
                         try:
                             r = await client.get(
                                 "https://data-api.binance.vision/api/v3/klines",
-                                params={"symbol": raw_sym, "interval": "1d", "limit": 65}
+                                params={"symbol": raw_sym, "interval": "1d", "limit": 60}
                             )
                             if r.status_code != 200:
                                 return None
                             rows = r.json()
-                            if len(rows) < 25:
+                            if len(rows) < 20:
                                 return None
                             open_p = np.array([float(x[1]) for x in rows], dtype=np.float64)
                             high = np.array([float(x[2]) for x in rows], dtype=np.float64)
@@ -329,22 +325,67 @@ async def scan_crypto_market():
                         except Exception:
                             return None
 
-                scanned = await asyncio.gather(*[fetch_kline(s, b) for s, b, _ in top_pairs])
+                scanned = await asyncio.gather(*[fetch_bv(s, b) for s, b, _ in usdt_pairs[:80]])
                 results = [x for x in scanned if x is not None]
-    except Exception:
-        pass
-    finally:
-        gc.collect()
+                if results:
+                    gc.collect()
+                    return results
+        except Exception:
+            pass
+
+        # Attempt 2: KuCoin Public API (Always accessible from Render US servers)
+        try:
+            resp = await client.get("https://api.kucoin.com/api/v1/market/allTickers")
+            if resp.status_code == 200:
+                tickers = resp.json().get("data", {}).get("ticker", [])
+                kc_pairs = []
+                for t in tickers:
+                    sym = t.get("symbol", "")
+                    if sym.endswith("-USDT"):
+                        base = sym.split("-")[0]
+                        vol_val = float(t.get("volValue") or 0)
+                        if base not in stable_bases and vol_val > 200_000:
+                            kc_pairs.append((sym, base, vol_val))
+
+                kc_pairs.sort(key=lambda x: x[2], reverse=True)
+                sem = asyncio.Semaphore(15)
+
+                async def fetch_kc(raw_sym: str, base: str):
+                    async with sem:
+                        try:
+                            r = await client.get(
+                                "https://api.kucoin.com/api/v1/market/candles",
+                                params={"type": "1day", "symbol": raw_sym}
+                            )
+                            if r.status_code != 200:
+                                return None
+                            rows = r.json().get("data", [])
+                            if len(rows) < 20:
+                                return None
+                            # KuCoin returns newest first -> reverse to chronological
+                            rows = list(reversed(rows[:60]))
+                            open_p = np.array([float(x[1]) for x in rows], dtype=np.float64)
+                            close = np.array([float(x[2]) for x in rows], dtype=np.float64)
+                            high = np.array([float(x[3]) for x in rows], dtype=np.float64)
+                            low = np.array([float(x[4]) for x in rows], dtype=np.float64)
+                            vol = np.array([float(x[5]) for x in rows], dtype=np.float64)
+                            return compute_ob_from_arrays(open_p, high, low, close, vol, f"{base}/USDT", "CRYPTO")
+                        except Exception:
+                            return None
+
+                scanned = await asyncio.gather(*[fetch_kc(s, b) for s, b, _ in kc_pairs[:80]])
+                results = [x for x in scanned if x is not None]
+        except Exception:
+            pass
+
+    gc.collect()
     return results
 
 
 async def _fetch_yahoo_chart(client: httpx.AsyncClient, sem: asyncio.Semaphore, sym: str, market_key: str):
-    """
-    Lightweight async Yahoo Finance v8 Chart endpoint (avoids heavy yfinance memory crashes).
-    """
     async with sem:
         try:
-            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+            url = f"https://query2.finance.yahoo.com/v8/finance/chart/{sym}"
             r = await client.get(url, params={"range": "6mo", "interval": "1d"})
             if r.status_code != 200:
                 return None
@@ -364,7 +405,7 @@ async def _fetch_yahoo_chart(client: httpx.AsyncClient, sem: asyncio.Semaphore, 
                 for o, h, l, c, v in zip(opens, highs, lows, closes, vols)
                 if o is not None and h is not None and l is not None and c is not None
             ]
-            if len(clean) < 25:
+            if len(clean) < 20:
                 return None
 
             arr = np.array(clean, dtype=np.float64)
@@ -373,23 +414,18 @@ async def _fetch_yahoo_chart(client: httpx.AsyncClient, sem: asyncio.Semaphore, 
             return None
 
 
-def scan_equity_market(market_key: str):
+async def scan_equity_market_async(market_key: str):
     symbols = PSX_ALL_SYMBOLS if market_key == "PSX" else WORLD_ALL_SYMBOLS
-
-    async def _run():
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-        sem = asyncio.Semaphore(12)
-        async with httpx.AsyncClient(timeout=15.0, headers=headers) as client:
-            tasks = [_fetch_yahoo_chart(client, sem, sym, market_key) for sym in symbols]
-            scanned = await asyncio.gather(*tasks)
-            return [x for x in scanned if x is not None]
-
-    loop = asyncio.new_event_loop()
-    try:
-        res = loop.run_until_complete(_run())
-    finally:
-        loop.close()
-        gc.collect()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "application/json"
+    }
+    sem = asyncio.Semaphore(10)
+    async with httpx.AsyncClient(timeout=12.0, headers=headers) as client:
+        tasks = [_fetch_yahoo_chart(client, sem, sym, market_key) for sym in symbols]
+        scanned = await asyncio.gather(*tasks)
+        res = [x for x in scanned if x is not None]
+    gc.collect()
     return res
 
 
