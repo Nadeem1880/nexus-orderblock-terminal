@@ -9,7 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from skills_engine import scan_crypto_market, scan_equity_market_async, fetch_market_news_and_ai_brief
 
 CACHE = {}
-CACHE_TTL = 120
+CACHE_TTL = 15  # 15-second live intraday pulse so trader never lags behind!
 
 
 async def build_market_payload(market: str):
@@ -18,16 +18,21 @@ async def build_market_payload(market: str):
     else:
         items = await scan_equity_market_async(market)
 
-    bullish = sorted([x for x in items if x["side"] == "BULLISH"], key=lambda x: x["strength"], reverse=True)
-    bearish = sorted([x for x in items if x["side"] == "BEARISH"], key=lambda x: x["strength"])
-    choppy_count = len([x for x in items if x["side"] == "CHOPPY"])
-
-    best_investments = sorted(items, key=lambda x: x["invest_score"], reverse=True)
-    short_term_spot = sorted(
-        [x for x in items if "SHORT-TERM" in x["spot_horizon"] or x["strength"] > 0.3],
-        key=lambda x: x["spot_short_upside"],
+    # Sort by highest conviction & profit potential
+    bullish = sorted(
+        [x for x in items if x["side"] == "BULLISH"],
+        key=lambda x: (x["conviction"], x["strength"]),
         reverse=True
     )
+    bearish = sorted(
+        [x for x in items if x["side"] == "BEARISH"],
+        key=lambda x: (x["conviction"], abs(x["strength"])),
+        reverse=True
+    )
+    choppy_list = [x for x in items if x["side"] == "CHOPPY"]
+
+    best_investments = sorted(items, key=lambda x: x["invest_score"], reverse=True)
+    loss_traps = [x for x in items if "LOSS WARNING" in x["whale_warning"] or x["side"] == "CHOPPY"]
 
     news_data = await fetch_market_news_and_ai_brief(market, bullish, bearish, best_investments)
 
@@ -37,13 +42,16 @@ async def build_market_payload(market: str):
         "breadth": {
             "bullish": len(bullish),
             "bearish": len(bearish),
-            "choppy": choppy_count,
+            "choppy": len(choppy_list),
             "total": len(items)
         },
+        "top_long": bullish[0] if bullish else None,
+        "top_short": bearish[0] if bearish else None,
+        "top_spot": best_investments[0] if best_investments else None,
+        "top_trap": loss_traps[0] if loss_traps else None,
         "bullish": bullish,
         "bearish": bearish,
         "best_investments": best_investments,
-        "short_term_spot": short_term_spot,
         "all_dots": items,
         "news": news_data["headlines"],
         "ai_brief": news_data["ai_brief"]
@@ -57,10 +65,11 @@ async def build_market_payload(market: str):
 async def lifespan(app: FastAPI):
     asyncio.create_task(build_market_payload("CRYPTO"))
     asyncio.create_task(build_market_payload("PSX"))
+    asyncio.create_task(build_market_payload("WORLD"))
     yield
 
 
-app = FastAPI(title="Nexus OrderBlock Terminal", lifespan=lifespan)
+app = FastAPI(title="Nexus OrderBlock Live Terminal", lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "nexus-ob-super-secret-2026"))
 templates = Jinja2Templates(directory="templates")
 
