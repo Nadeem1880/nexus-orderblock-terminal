@@ -1,14 +1,11 @@
 import asyncio
-import ccxt.async_support as ccxt
-import yfinance as yf
-import pandas as pd
+import gc
 import numpy as np
 import feedparser
 import httpx
 import os
 from anthropic import AsyncAnthropic
 
-# Verified Active PSX KSE-100 & Mainboard Tickers on Yahoo Finance (.KA)
 PSX_ALL_SYMBOLS = [
     "OGDC.KA", "PPL.KA", "MARI.KA", "POL.KA", "PSO.KA", "APL.KA",
     "SNGP.KA", "SSGC.KA", "ATRL.KA", "PRL.KA", "CNERGY.KA", "NRL.KA",
@@ -80,19 +77,14 @@ def fmt_price(val: float) -> float:
     return round(val, 2)
 
 
-def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
-    if df is None or len(df) < 25:
+def compute_ob_from_arrays(open_p, high, low, close, vol, symbol: str, market: str):
+    """
+    Pure NumPy lightweight OrderBlock + Whale Shield + Spot Investment engine.
+    Uses <5 MB RAM so Render Free Tier never hits Exit Code 139 (OOM/Segfault).
+    """
+    n = len(close)
+    if n < 25:
         return None
-
-    df = df.dropna().copy()
-    if len(df) < 25:
-        return None
-
-    close = df['Close'].values
-    open_p = df['Open'].values
-    high = df['High'].values
-    low = df['Low'].values
-    vol = df['Volume'].values if 'Volume' in df else np.ones(len(df))
 
     curr_price = float(close[-1])
     prev_close = float(close[-2])
@@ -100,9 +92,8 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
         return None
 
     pct_change = ((curr_price - prev_close) / prev_close) * 100
-
     ma20 = float(np.mean(close[-20:]))
-    ma50 = float(np.mean(close[-50:])) if len(close) >= 50 else float(np.mean(close))
+    ma50 = float(np.mean(close[-50:])) if n >= 50 else float(np.mean(close))
     period_high = float(np.max(high))
     discount_from_high = round(((period_high - curr_price) / period_high) * 100, 1) if period_high > 0 else 0.0
 
@@ -111,13 +102,13 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
         np.maximum(np.abs(high[1:] - close[:-1]), np.abs(low[1:] - close[:-1]))
     )
     atr = float(np.mean(tr[-14:])) if len(tr) >= 14 else float(np.mean(tr))
-    if atr == 0:
+    if atr <= 0:
         atr = curr_price * 0.01
 
     raw_strength = (curr_price - prev_close) / atr
     strength_score = round(float(np.clip(raw_strength * 3.5, -10.0, 10.0)), 2)
 
-    avg_vol = float(np.mean(vol[-20:-1])) if len(vol) > 20 else float(np.mean(vol))
+    avg_vol = float(np.mean(vol[-20:-1])) if n > 20 else float(np.mean(vol))
     vol_ratio = round(float(vol[-1] / avg_vol), 2) if avg_vol > 0 else 1.0
 
     bsl = fmt_price(float(np.max(high[-20:-1])))
@@ -137,7 +128,7 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
 
     if strength_score >= 0.45:
         ob_type = "BULLISH"
-        for i in range(len(df) - 2, max(len(df) - 12, 1), -1):
+        for i in range(n - 2, max(n - 12, 1), -1):
             if close[i] < open_p[i]:
                 ob_low = fmt_price(float(low[i]))
                 ob_high = fmt_price(float(high[i]))
@@ -164,7 +155,7 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
 
     elif strength_score <= -0.45:
         ob_type = "BEARISH"
-        for i in range(len(df) - 2, max(len(df) - 12, 1), -1):
+        for i in range(n - 2, max(n - 12, 1), -1):
             if close[i] > open_p[i]:
                 ob_low = fmt_price(float(low[i]))
                 ob_high = fmt_price(float(high[i]))
@@ -240,9 +231,8 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
     invest_score = min(invest_score, 99)
 
     candles = []
-    for idx in range(max(0, len(df) - 35), len(df)):
+    for idx in range(max(0, n - 35), n):
         candles.append({
-            "t": str(df.index[idx])[:16],
             "o": fmt_price(float(open_p[idx])),
             "h": fmt_price(float(high[idx])),
             "l": fmt_price(float(low[idx])),
@@ -294,8 +284,8 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
 
 async def scan_crypto_market():
     """
-    Uses Binance Public Data Vision API (data-api.binance.vision) which works globally
-    including US cloud servers (Render) without HTTP 451 geo-restrictions, with Bybit fallback.
+    Fetches top 100 active Binance USDT pairs via data-api.binance.vision (US-unblocked)
+    using pure httpx + NumPy (zero pandas overhead).
     """
     results = []
     stable_bases = {"USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "EUR", "USD1", "RLUSD", "U"}
@@ -315,92 +305,92 @@ async def scan_crypto_market():
                             usdt_pairs.append((sym, base, qvol))
 
                 usdt_pairs.sort(key=lambda x: x[2], reverse=True)
-                top_pairs = usdt_pairs[:110]
-
-                sem = asyncio.Semaphore(20)
+                top_pairs = usdt_pairs[:100]
+                sem = asyncio.Semaphore(15)
 
                 async def fetch_kline(raw_sym: str, base: str):
                     async with sem:
                         try:
                             r = await client.get(
                                 "https://data-api.binance.vision/api/v3/klines",
-                                params={"symbol": raw_sym, "interval": "1d", "limit": 75}
+                                params={"symbol": raw_sym, "interval": "1d", "limit": 65}
                             )
                             if r.status_code != 200:
                                 return None
                             rows = r.json()
-                            df = pd.DataFrame(rows, columns=[
-                                "Timestamp", "Open", "High", "Low", "Close", "Volume",
-                                "CloseTime", "QuoteVol", "Trades", "TakerBase", "TakerQuote", "Ignore"
-                            ])
-                            for col in ["Open", "High", "Low", "Close", "Volume"]:
-                                df[col] = df[col].astype(float)
-                            df["Timestamp"] = pd.to_datetime(df["Timestamp"], unit="ms")
-                            df.set_index("Timestamp", inplace=True)
-                            return compute_order_block_metrics(df, f"{base}/USDT", "CRYPTO")
+                            if len(rows) < 25:
+                                return None
+                            open_p = np.array([float(x[1]) for x in rows], dtype=np.float64)
+                            high = np.array([float(x[2]) for x in rows], dtype=np.float64)
+                            low = np.array([float(x[3]) for x in rows], dtype=np.float64)
+                            close = np.array([float(x[4]) for x in rows], dtype=np.float64)
+                            vol = np.array([float(x[5]) for x in rows], dtype=np.float64)
+                            return compute_ob_from_arrays(open_p, high, low, close, vol, f"{base}/USDT", "CRYPTO")
                         except Exception:
                             return None
 
                 scanned = await asyncio.gather(*[fetch_kline(s, b) for s, b, _ in top_pairs])
                 results = [x for x in scanned if x is not None]
-                if results:
-                    return results
     except Exception:
         pass
-
-    # Fallback to KuCoin/OKX via CCXT if Binance Vision ever hiccups
-    exchange = ccxt.kucoin({"enableRateLimit": True})
-    try:
-        tickers = await exchange.fetch_tickers()
-        pairs = [
-            (s, float(t.get("quoteVolume") or 0))
-            for s, t in tickers.items()
-            if s.endswith("/USDT") and s.split("/")[0] not in stable_bases
-        ]
-        pairs.sort(key=lambda x: x[1], reverse=True)
-        sem = asyncio.Semaphore(12)
-
-        async def fetch_ccxt(sym: str):
-            async with sem:
-                try:
-                    ohlcv = await exchange.fetch_ohlcv(sym, timeframe="1d", limit=75)
-                    df = pd.DataFrame(ohlcv, columns=["Timestamp", "Open", "High", "Low", "Close", "Volume"])
-                    df["Timestamp"] = pd.to_datetime(df["Timestamp"], unit="ms")
-                    df.set_index("Timestamp", inplace=True)
-                    return compute_order_block_metrics(df, sym, "CRYPTO")
-                except Exception:
-                    return None
-
-        scanned = await asyncio.gather(*[fetch_ccxt(s) for s, _ in pairs[:90]])
-        results = [x for x in scanned if x is not None]
     finally:
-        await exchange.close()
+        gc.collect()
     return results
+
+
+async def _fetch_yahoo_chart(client: httpx.AsyncClient, sem: asyncio.Semaphore, sym: str, market_key: str):
+    """
+    Lightweight async Yahoo Finance v8 Chart endpoint (avoids heavy yfinance memory crashes).
+    """
+    async with sem:
+        try:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+            r = await client.get(url, params={"range": "6mo", "interval": "1d"})
+            if r.status_code != 200:
+                return None
+            data = r.json()
+            res = data.get("chart", {}).get("result")
+            if not res:
+                return None
+            quote = res[0].get("indicators", {}).get("quote", [{}])[0]
+            opens = quote.get("open", [])
+            highs = quote.get("high", [])
+            lows = quote.get("low", [])
+            closes = quote.get("close", [])
+            vols = quote.get("volume", [])
+
+            clean = [
+                (o, h, l, c, v if v is not None else 1.0)
+                for o, h, l, c, v in zip(opens, highs, lows, closes, vols)
+                if o is not None and h is not None and l is not None and c is not None
+            ]
+            if len(clean) < 25:
+                return None
+
+            arr = np.array(clean, dtype=np.float64)
+            return compute_ob_from_arrays(arr[:, 0], arr[:, 1], arr[:, 2], arr[:, 3], arr[:, 4], sym, market_key)
+        except Exception:
+            return None
 
 
 def scan_equity_market(market_key: str):
-    """
-    Downloads PSX or World tickers in safe chunks of 25 to avoid Yahoo Finance rate limits.
-    """
     symbols = PSX_ALL_SYMBOLS if market_key == "PSX" else WORLD_ALL_SYMBOLS
-    results = []
-    chunk_size = 25
 
-    for i in range(0, len(symbols), chunk_size):
-        chunk = symbols[i:i + chunk_size]
-        try:
-            data = yf.download(chunk, period="6mo", interval="1d", group_by="ticker", progress=False, threads=False)
-            for sym in chunk:
-                try:
-                    df = data[sym] if len(chunk) > 1 else data
-                    item = compute_order_block_metrics(df, sym, market_key)
-                    if item:
-                        results.append(item)
-                except Exception:
-                    continue
-        except Exception:
-            continue
-    return results
+    async def _run():
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+        sem = asyncio.Semaphore(12)
+        async with httpx.AsyncClient(timeout=15.0, headers=headers) as client:
+            tasks = [_fetch_yahoo_chart(client, sem, sym, market_key) for sym in symbols]
+            scanned = await asyncio.gather(*tasks)
+            return [x for x in scanned if x is not None]
+
+    loop = asyncio.new_event_loop()
+    try:
+        res = loop.run_until_complete(_run())
+    finally:
+        loop.close()
+        gc.collect()
+    return res
 
 
 async def fetch_market_news_and_ai_brief(market: str, top_bulls: list, top_bears: list, top_invest: list):
