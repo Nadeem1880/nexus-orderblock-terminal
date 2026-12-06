@@ -7,21 +7,69 @@ import feedparser
 import os
 from anthropic import AsyncAnthropic
 
-MARKETS = {
-    "CRYPTO": [
+# Complete KSE-100 & Most Active PSX Stocks (.KA for Yahoo Finance PSX Feed)
+PSX_ALL_SYMBOLS = [
+    # Oil, Gas & Energy
+    "OGDC.KA", "PPL.KA", "MARI.KA", "POL.KA", "PSO.KA", "APL.KA",
+    "SNGP.KA", "SSGC.KA", "ATRL.KA", "PRL.KA", "CNERGY.KA", "NRL.KA",
+    # Power & Utilities
+    "HUBC.KA", "KEL.KA", "KAPCO.KA", "NCPL.KA", "NPL.KA", "LPL.KA", "SPWL.KA",
+    # Commercial & Islamic Banks
+    "MEBL.KA", "UBL.KA", "MCB.KA", "HBL.KA", "BAHL.KA", "BAFL.KA",
+    "AKBL.KA", "BOP.KA", "NBP.KA", "FABL.KA", "ABL.KA", "SCBPL.KA", "BIPL.KA",
+    # Fertilizers & Chemicals
+    "ENGROH.KA", "EFERT.KA", "FFC.KA", "FATIMA.KA", "EPCL.KA", "LOTCHEM.KA", "DOL.KA", "ICI.KA",
+    # Cement & Construction
+    "LUCK.KA", "MLCF.KA", "FCCL.KA", "DGKC.KA", "PIOC.KA", "CHCC.KA",
+    "KOHC.KA", "THCCL.KA", "POWER.KA", "BWCL.KA", "ACPL.KA",
+    # Technology & Telecom
+    "SYS.KA", "TRG.KA", "PTC.KA", "AVN.KA", "NETSOL.KA", "AIRLINK.KA", "OCTOPUS.KA", "TELE.KA",
+    # Autos, Engineering & Cables
+    "MTL.KA", "INDU.KA", "HCAR.KA", "SAZEW.KA", "ATLH.KA", "GAL.KA",
+    "GHNI.KA", "PAEL.KA", "WAVES.KA", "ISL.KA", "MUGHAL.KA", "ASTL.KA", "AGHA.KA",
+    # Pharma & Healthcare
+    "SEARL.KA", "GLAXO.KA", "ABOT.KA", "HINOON.KA", "CPHL.KA", "FEROZ.KA", "AGP.KA", "IBLHL.KA",
+    # Textile, Food, Consumer, Logistics & REITs
+    "ILP.KA", "NML.KA", "NCL.KA", "KTML.KA", "GADT.KA", "COLG.KA",
+    "NATF.KA", "FFL.KA", "UNITY.KA", "TREET.KA", "UPFL.KA", "NESTLE.KA",
+    "DCL.KA", "PIBTL.KA", "TPLP.KA", "DCR.KA", "AICL.KA", "EFUG.KA", "PAKT.KA", "PSX.KA"
+]
+
+# Complete World Stocks, US Tech, Global ADRs, Commodities & Major Forex
+WORLD_ALL_SYMBOLS = [
+    # Mega-Cap Tech & AI
+    "NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO",
+    "AMD", "NFLX", "ORCL", "CRM", "ADBE", "CSCO", "INTC", "QCOM",
+    "MU", "AMAT", "LRCX", "ARM", "SMCI", "PLTR", "SNOW", "PANW", "CRWD",
+    # Crypto-Linked & Fintech
+    "COIN", "MSTR", "HOOD", "SQ", "PYPL", "SOFI", "MARA", "RIOT",
+    # Consumer, EV & Retail
+    "WMT", "COST", "HD", "MCD", "SBUX", "NKE", "KO", "PEP", "DIS",
+    "UBER", "ABNB", "SHOP", "RIVN", "LCID", "F", "GM",
+    # Finance, Healthcare & Industrials
+    "JPM", "BAC", "GS", "MS", "V", "MA", "BRK-B", "LLY", "UNH",
+    "JNJ", "PFE", "MRK", "ABBV", "XOM", "CVX", "BA", "CAT", "GE", "RKLB",
+    # Global ADRs
+    "TSM", "ASML", "BABA", "PDD", "JD", "NIO", "SONY", "SAP",
+    # Commodities, Indices & Forex
+    "GC=F", "SI=F", "CL=F", "NQ=F", "ES=F", "EURUSD=X", "GBPUSD=X", "USDJPY=X"
+]
+
+# Institutional Tier-1 Blue-Chip / Investment Grade Assets
+BLUE_CHIP_INVESTMENTS = {
+    "CRYPTO": {
         "BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT",
-        "DOGE/USDT", "ADA/USDT", "AVAX/USDT", "SUI/USDT", "LINK/USDT",
-        "TON/USDT", "NEAR/USDT", "APT/USDT", "PEPE/USDT", "RENDER/USDT"
-    ],
-    "PSX": [
-        "OGDC.KA", "PPL.KA", "MARI.KA", "HUBC.KA", "LUCK.KA",
-        "ENGRO.KA", "MEBL.KA", "MCB.KA", "UBL.KA", "SYS.KA",
-        "TRG.KA", "PSO.KA", "FFC.KA", "EFERT.KA", "MTL.KA"
-    ],
-    "WORLD": [
-        "NVDA", "AAPL", "MSFT", "TSLA", "META", "AMZN", "GOOGL",
-        "AMD", "NFLX", "PLTR", "COIN", "MSTR", "XAUUSD=X", "NQ=F"
-    ]
+        "LINK/USDT", "AVAX/USDT", "ADA/USDT", "SUI/USDT", "TON/USDT", "NEAR/USDT"
+    },
+    "PSX": {
+        "MEBL.KA", "ENGROH.KA", "FFC.KA", "EFERT.KA", "MARI.KA", "OGDC.KA",
+        "PPL.KA", "POL.KA", "SYS.KA", "LUCK.KA", "UBL.KA", "MCB.KA",
+        "HBL.KA", "BAHL.KA", "HUBC.KA", "MTL.KA", "COLG.KA", "NESTLE.KA", "ABOT.KA"
+    },
+    "WORLD": {
+        "NVDA", "MSFT", "AAPL", "GOOGL", "AMZN", "META", "AVGO",
+        "BRK-B", "JPM", "V", "MA", "LLY", "COST", "WMT", "TSM", "ASML", "GC=F"
+    }
 }
 
 NEWS_FEEDS = {
@@ -49,16 +97,13 @@ def fmt_price(val: float) -> float:
 
 
 def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
-    """
-    OrderBlock.com Institutional Engine + Retail Whale-Protection Risk Suite:
-    - Exact Optimal Entry (50% Mean Threshold of OB)
-    - Whale-Hunt Protected Stop-Loss (0.35 ATR buffer beyond OB/Liquidity)
-    - Multi-Stage Take Profits (TP1 Breakeven Lock, TP2 Liquidity Pool, TP3 Runner)
-    """
-    if df is None or len(df) < 25:
+    if df is None or len(df) < 30:
         return None
 
     df = df.dropna().copy()
+    if len(df) < 30:
+        return None
+
     close = df['Close'].values
     open_p = df['Open'].values
     high = df['High'].values
@@ -67,9 +112,16 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
 
     curr_price = float(close[-1])
     prev_close = float(close[-2])
+    if curr_price <= 0 or prev_close <= 0:
+        return None
+
     pct_change = ((curr_price - prev_close) / prev_close) * 100
 
-    # 14-period ATR for Institutional Range & Whale Stop-Hunt Buffer
+    ma20 = float(np.mean(close[-20:]))
+    ma50 = float(np.mean(close[-50:])) if len(close) >= 50 else float(np.mean(close))
+    period_high = float(np.max(high))
+    discount_from_high = round(((period_high - curr_price) / period_high) * 100, 1) if period_high > 0 else 0.0
+
     tr = np.maximum(
         high[1:] - low[1:],
         np.maximum(np.abs(high[1:] - close[:-1]), np.abs(low[1:] - close[:-1]))
@@ -78,14 +130,12 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
     if atr == 0:
         atr = curr_price * 0.01
 
-    # Directional Strength Score (-10 to +10)
     raw_strength = (curr_price - prev_close) / atr
     strength_score = round(float(np.clip(raw_strength * 3.5, -10.0, 10.0)), 2)
 
     avg_vol = float(np.mean(vol[-20:-1])) if len(vol) > 20 else float(np.mean(vol))
     vol_ratio = round(float(vol[-1] / avg_vol), 2) if avg_vol > 0 else 1.0
 
-    # Liquidity Pools (Buy-Side & Sell-Side)
     bsl = fmt_price(float(np.max(high[-20:-1])))
     ssl = fmt_price(float(np.min(low[-20:-1])))
 
@@ -99,8 +149,6 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
     tp3 = bsl
     whale_warning = "Normal Flow"
     trap_status = "No Trap"
-
-    # Whale Stop-Hunt Buffer (0.35 ATR extra cushion so market makers don't wick your SL)
     whale_buffer = atr * 0.35
 
     if strength_score >= 0.45:
@@ -162,6 +210,52 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
     rr_ratio = round(reward_dist / risk_dist, 2) if risk_dist > 0 else 2.0
     sl_pct = round((risk_dist / entry_price) * 100, 2) if entry_price > 0 else 1.0
 
+    # --- SPOT TRADING & INVESTMENT CLASSIFICATION ---
+    is_blue_chip = symbol in BLUE_CHIP_INVESTMENTS.get(market, set())
+    spot_buy_zone = f"{fmt_price(min(curr_price, ma20))} – {fmt_price(max(ssl, ma20 * 0.98))}"
+    spot_short_target = fmt_price(max(period_high, curr_price * 1.12))
+    spot_long_target = fmt_price(max(period_high * 1.25, curr_price * 1.35))
+    spot_short_upside = round(((spot_short_target - curr_price) / curr_price) * 100, 1)
+    spot_long_upside = round(((spot_long_target - curr_price) / curr_price) * 100, 1)
+
+    if is_blue_chip and (discount_from_high >= 6.0 or curr_price >= ma50):
+        spot_horizon = "LONG-TERM & INVESTMENT"
+        invest_grade = "A+ (Top Pick)"
+        spot_verdict = (
+            f"Tier-1 Institutional Asset ({discount_from_high}% below recent peak). "
+            f"Ideal for Spot DCA accumulation between {spot_buy_zone} for {spot_long_upside}% long-term upside."
+        )
+    elif curr_price > ma20 and strength_score >= 0.45:
+        spot_horizon = "SHORT-TERM SPOT SWING"
+        invest_grade = "A (Momentum)" if is_blue_chip else "B+ (Swing)"
+        spot_verdict = (
+            f"Strong Spot Momentum above 20-MA ({fmt_price(ma20)}). "
+            f"Good for 1–4 week Spot Swing targeting {spot_short_target} (+{spot_short_upside}%)."
+        )
+    elif is_blue_chip:
+        spot_horizon = "LONG-TERM ACCUMULATE"
+        invest_grade = "A (Value Hold)"
+        spot_verdict = (
+            f"Blue-chip fundamentals; currently consolidating. Accumulate slowly in Spot for 12+ month hold."
+        )
+    else:
+        spot_horizon = "SHORT-TERM ONLY"
+        invest_grade = "C (Speculative)"
+        spot_verdict = (
+            f"High-beta speculative asset. Only trade short-term Spot bounces with strict stop-loss; avoid blind long-term hold."
+        )
+
+    invest_score = 50
+    if is_blue_chip:
+        invest_score += 28
+    if curr_price > ma50:
+        invest_score += 10
+    if 5.0 <= discount_from_high <= 25.0:
+        invest_score += 12
+    if vol_ratio >= 1.1:
+        invest_score += 5
+    invest_score = min(invest_score, 99)
+
     candles = []
     for idx in range(max(0, len(df) - 35), len(df)):
         candles.append({
@@ -172,7 +266,12 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
             "c": fmt_price(float(close[idx]))
         })
 
-    clean_name = symbol.replace(".KA", "").replace("/USDT", "")
+    clean_name = (
+        symbol.replace(".KA", "")
+        .replace("/USDT", "")
+        .replace("=F", "")
+        .replace("=X", "")
+    )
     return {
         "symbol": symbol,
         "display": clean_name,
@@ -195,35 +294,72 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
         "rr": rr_ratio,
         "trap": trap_status,
         "whale_warning": whale_warning,
+        "is_blue_chip": is_blue_chip,
+        "spot_horizon": spot_horizon,
+        "invest_grade": invest_grade,
+        "invest_score": invest_score,
+        "discount_pct": discount_from_high,
+        "spot_buy_zone": spot_buy_zone,
+        "spot_short_target": spot_short_target,
+        "spot_short_upside": spot_short_upside,
+        "spot_long_target": spot_long_target,
+        "spot_long_upside": spot_long_upside,
+        "spot_verdict": spot_verdict,
         "candles": candles
     }
 
 
 async def scan_crypto_market():
+    """
+    Auto-discovers ALL active Binance USDT pairs (sorted by 24h liquidity, top 120 active pairs)
+    and scans them concurrently in parallel batches.
+    """
     exchange = ccxt.binance({"enableRateLimit": True})
     results = []
     try:
-        for sym in MARKETS["CRYPTO"]:
-            try:
-                ohlcv = await exchange.fetch_ohlcv(sym, timeframe="1h", limit=50)
-                df = pd.DataFrame(ohlcv, columns=["Timestamp", "Open", "High", "Low", "Close", "Volume"])
-                df["Timestamp"] = pd.to_datetime(df["Timestamp"], unit="ms")
-                df.set_index("Timestamp", inplace=True)
-                item = compute_order_block_metrics(df, sym, "CRYPTO")
-                if item:
-                    results.append(item)
-            except Exception:
-                continue
+        tickers = await exchange.fetch_tickers()
+        # Filter all active /USDT Spot & Futures pairs (excluding stablecoin-to-stablecoin)
+        stable_bases = {"USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "EUR", "USD1", "RLUSD", "U"}
+        usdt_pairs = []
+        for sym, t in tickers.items():
+            if sym.endswith("/USDT") and ":" not in sym:
+                base = sym.split("/")[0]
+                if base not in stable_bases and t.get("quoteVolume"):
+                    usdt_pairs.append((sym, float(t["quoteVolume"])))
+
+        # Sort by 24h USDT volume and take top 120 liquid Binance pairs (covers all Spot & Futures coins)
+        usdt_pairs.sort(key=lambda x: x[1], reverse=True)
+        selected_symbols = [sym for sym, _ in usdt_pairs[:120]]
+
+        sem = asyncio.Semaphore(15)
+
+        async def fetch_one(sym: str):
+            async with sem:
+                try:
+                    ohlcv = await exchange.fetch_ohlcv(sym, timeframe="1d", limit=75)
+                    df = pd.DataFrame(ohlcv, columns=["Timestamp", "Open", "High", "Low", "Close", "Volume"])
+                    df["Timestamp"] = pd.to_datetime(df["Timestamp"], unit="ms")
+                    df.set_index("Timestamp", inplace=True)
+                    return compute_order_block_metrics(df, sym, "CRYPTO")
+                except Exception:
+                    return None
+
+        tasks = [fetch_one(sym) for sym in selected_symbols]
+        scanned = await asyncio.gather(*tasks)
+        results = [item for item in scanned if item is not None]
     finally:
         await exchange.close()
     return results
 
 
 def scan_equity_market(market_key: str):
-    symbols = MARKETS[market_key]
+    """
+    Scans ALL 95+ PSX (KSE-100) stocks or ALL 80+ World Stocks/Commodities/Forex in a single batch download.
+    """
+    symbols = PSX_ALL_SYMBOLS if market_key == "PSX" else WORLD_ALL_SYMBOLS
     results = []
     try:
-        data = yf.download(symbols, period="2mo", interval="1d", group_by="ticker", progress=False, threads=True)
+        data = yf.download(symbols, period="6mo", interval="1d", group_by="ticker", progress=False, threads=True)
         for sym in symbols:
             try:
                 df = data[sym] if len(symbols) > 1 else data
@@ -237,12 +373,12 @@ def scan_equity_market(market_key: str):
     return results
 
 
-async def fetch_market_news_and_ai_brief(market: str, top_bulls: list, top_bears: list):
+async def fetch_market_news_and_ai_brief(market: str, top_bulls: list, top_bears: list, top_invest: list):
     headlines = []
     for url in NEWS_FEEDS.get(market, []):
         try:
             feed = feedparser.parse(url)
-            for entry in feed.entries[:5]:
+            for entry in feed.entries[:6]:
                 title = entry.get("title", "")
                 link = entry.get("link", "#")
                 pub = entry.get("published", "")[:22]
@@ -256,14 +392,14 @@ async def fetch_market_news_and_ai_brief(market: str, top_bulls: list, top_bears
             continue
 
     api_key = os.getenv("ANTHROPIC_API_KEY")
-    bull_names = ", ".join([f"{x['display']} (Entry {x['entry']}, SL {x['sl']})" for x in top_bulls[:2]])
-    bear_names = ", ".join([f"{x['display']} (Entry {x['entry']}, SL {x['sl']})" for x in top_bears[:2]])
+    bull_names = ", ".join([f"{x['display']} (Entry {x['entry']})" for x in top_bulls[:3]])
+    invest_names = ", ".join([f"{x['display']} ({x['invest_grade']})" for x in top_invest[:4]])
 
     ai_summary = (
-        f"[WHALE SHIELD & OB SCANNER · {market}] "
-        f"High-conviction Bullish setups: {bull_names or 'None (Market Choppy)'}. "
-        f"Bearish distribution setups: {bear_names or 'None'}. "
-        f"Rule: Never risk >1% per trade; always use Limit Orders inside OB zones and move SL to Entry at TP1."
+        f"[FULL MARKET SCAN · {market}] "
+        f"Top Futures Momentum: {bull_names or 'Choppy (Stay in Spot)'}. "
+        f"Best Spot & Long-Term Investments: {invest_names}. "
+        f"Rule: Trade Futures with max 1% risk & Whale-Safe SL, while compounding 70% capital in A+ Spot assets."
     )
 
     if api_key and headlines:
@@ -271,11 +407,11 @@ async def fetch_market_news_and_ai_brief(market: str, top_bulls: list, top_bears
             client = AsyncAnthropic(api_key=api_key)
             news_text = "\n".join([f"- {h['title']}" for h in headlines[:8]])
             prompt = (
-                f"You are an institutional risk & order-block desk analyst protecting a small retail trader from whale stop-hunts. "
-                f"Market: {market}. Bullish Setups: {bull_names}. Bearish Setups: {bear_names}.\n"
+                f"You are a senior portfolio & order-block analyst advising a retail trader on both Futures and Spot Investing. "
+                f"Market: {market}. Top Futures Bullish OB: {bull_names}. Best Spot Investments: {invest_names}.\n"
                 f"Headlines:\n{news_text}\n"
-                f"In 3 concise sentences (English/Roman Urdu mix), summarize the trend catalyst, warn where whales might trap FOMO traders, "
-                f"and highlight the cleanest Entry/SL/TP setup."
+                f"In 3 concise sentences (English/Roman Urdu mix), explain the market trend, which coin/stock is best for short-term Spot swing, "
+                f"and which A+ asset is best for safe long-term investment."
             )
             msg = await client.messages.create(
                 model="claude-3-5-sonnet-latest",
