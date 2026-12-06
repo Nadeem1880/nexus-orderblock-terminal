@@ -4,65 +4,49 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import feedparser
+import httpx
 import os
 from anthropic import AsyncAnthropic
 
-# Complete KSE-100 & Most Active PSX Stocks (.KA for Yahoo Finance PSX Feed)
+# Verified Active PSX KSE-100 & Mainboard Tickers on Yahoo Finance (.KA)
 PSX_ALL_SYMBOLS = [
-    # Oil, Gas & Energy
     "OGDC.KA", "PPL.KA", "MARI.KA", "POL.KA", "PSO.KA", "APL.KA",
     "SNGP.KA", "SSGC.KA", "ATRL.KA", "PRL.KA", "CNERGY.KA", "NRL.KA",
-    # Power & Utilities
-    "HUBC.KA", "KEL.KA", "KAPCO.KA", "NCPL.KA", "NPL.KA", "LPL.KA", "SPWL.KA",
-    # Commercial & Islamic Banks
+    "HUBC.KA", "KEL.KA", "KAPCO.KA", "NCPL.KA", "NPL.KA", "LPL.KA",
     "MEBL.KA", "UBL.KA", "MCB.KA", "HBL.KA", "BAHL.KA", "BAFL.KA",
-    "AKBL.KA", "BOP.KA", "NBP.KA", "FABL.KA", "ABL.KA", "SCBPL.KA", "BIPL.KA",
-    # Fertilizers & Chemicals
-    "ENGROH.KA", "EFERT.KA", "FFC.KA", "FATIMA.KA", "EPCL.KA", "LOTCHEM.KA", "DOL.KA", "ICI.KA",
-    # Cement & Construction
+    "AKBL.KA", "BOP.KA", "NBP.KA", "FABL.KA", "ABL.KA", "SCBPL.KA",
+    "ENGRO.KA", "EFERT.KA", "FFC.KA", "FATIMA.KA", "EPCL.KA", "LOTCHEM.KA", "DOL.KA",
     "LUCK.KA", "MLCF.KA", "FCCL.KA", "DGKC.KA", "PIOC.KA", "CHCC.KA",
     "KOHC.KA", "THCCL.KA", "POWER.KA", "BWCL.KA", "ACPL.KA",
-    # Technology & Telecom
-    "SYS.KA", "TRG.KA", "PTC.KA", "AVN.KA", "NETSOL.KA", "AIRLINK.KA", "OCTOPUS.KA", "TELE.KA",
-    # Autos, Engineering & Cables
-    "MTL.KA", "INDU.KA", "HCAR.KA", "SAZEW.KA", "ATLH.KA", "GAL.KA",
-    "GHNI.KA", "PAEL.KA", "WAVES.KA", "ISL.KA", "MUGHAL.KA", "ASTL.KA", "AGHA.KA",
-    # Pharma & Healthcare
-    "SEARL.KA", "GLAXO.KA", "ABOT.KA", "HINOON.KA", "CPHL.KA", "FEROZ.KA", "AGP.KA", "IBLHL.KA",
-    # Textile, Food, Consumer, Logistics & REITs
+    "SYS.KA", "TRG.KA", "PTC.KA", "AVN.KA", "NETSOL.KA", "AIRLINK.KA", "OCTOPUS.KA",
+    "MTL.KA", "INDU.KA", "HCAR.KA", "SAZEW.KA", "GAL.KA", "GHNI.KA",
+    "PAEL.KA", "WAVES.KA", "ISL.KA", "MUGHAL.KA", "ASTL.KA",
+    "SEARL.KA", "GLAXO.KA", "ABOT.KA", "HINOON.KA", "CPHL.KA", "FEROZ.KA", "AGP.KA",
     "ILP.KA", "NML.KA", "NCL.KA", "KTML.KA", "GADT.KA", "COLG.KA",
     "NATF.KA", "FFL.KA", "UNITY.KA", "TREET.KA", "UPFL.KA", "NESTLE.KA",
-    "DCL.KA", "PIBTL.KA", "TPLP.KA", "DCR.KA", "AICL.KA", "EFUG.KA", "PAKT.KA", "PSX.KA"
+    "DCL.KA", "PIBTL.KA", "TPLP.KA", "DCR.KA", "AICL.KA", "EFUG.KA", "PAKT.KA"
 ]
 
-# Complete World Stocks, US Tech, Global ADRs, Commodities & Major Forex
 WORLD_ALL_SYMBOLS = [
-    # Mega-Cap Tech & AI
     "NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO",
     "AMD", "NFLX", "ORCL", "CRM", "ADBE", "CSCO", "INTC", "QCOM",
     "MU", "AMAT", "LRCX", "ARM", "SMCI", "PLTR", "SNOW", "PANW", "CRWD",
-    # Crypto-Linked & Fintech
-    "COIN", "MSTR", "HOOD", "SQ", "PYPL", "SOFI", "MARA", "RIOT",
-    # Consumer, EV & Retail
+    "COIN", "MSTR", "HOOD", "PYPL", "SOFI", "MARA", "RIOT",
     "WMT", "COST", "HD", "MCD", "SBUX", "NKE", "KO", "PEP", "DIS",
     "UBER", "ABNB", "SHOP", "RIVN", "LCID", "F", "GM",
-    # Finance, Healthcare & Industrials
     "JPM", "BAC", "GS", "MS", "V", "MA", "BRK-B", "LLY", "UNH",
     "JNJ", "PFE", "MRK", "ABBV", "XOM", "CVX", "BA", "CAT", "GE", "RKLB",
-    # Global ADRs
     "TSM", "ASML", "BABA", "PDD", "JD", "NIO", "SONY", "SAP",
-    # Commodities, Indices & Forex
     "GC=F", "SI=F", "CL=F", "NQ=F", "ES=F", "EURUSD=X", "GBPUSD=X", "USDJPY=X"
 ]
 
-# Institutional Tier-1 Blue-Chip / Investment Grade Assets
 BLUE_CHIP_INVESTMENTS = {
     "CRYPTO": {
         "BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT",
         "LINK/USDT", "AVAX/USDT", "ADA/USDT", "SUI/USDT", "TON/USDT", "NEAR/USDT"
     },
     "PSX": {
-        "MEBL.KA", "ENGROH.KA", "FFC.KA", "EFERT.KA", "MARI.KA", "OGDC.KA",
+        "MEBL.KA", "ENGRO.KA", "FFC.KA", "EFERT.KA", "MARI.KA", "OGDC.KA",
         "PPL.KA", "POL.KA", "SYS.KA", "LUCK.KA", "UBL.KA", "MCB.KA",
         "HBL.KA", "BAHL.KA", "HUBC.KA", "MTL.KA", "COLG.KA", "NESTLE.KA", "ABOT.KA"
     },
@@ -97,11 +81,11 @@ def fmt_price(val: float) -> float:
 
 
 def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
-    if df is None or len(df) < 30:
+    if df is None or len(df) < 25:
         return None
 
     df = df.dropna().copy()
-    if len(df) < 30:
+    if len(df) < 25:
         return None
 
     close = df['Close'].values
@@ -210,7 +194,6 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
     rr_ratio = round(reward_dist / risk_dist, 2) if risk_dist > 0 else 2.0
     sl_pct = round((risk_dist / entry_price) * 100, 2) if entry_price > 0 else 1.0
 
-    # --- SPOT TRADING & INVESTMENT CLASSIFICATION ---
     is_blue_chip = symbol in BLUE_CHIP_INVESTMENTS.get(market, set())
     spot_buy_zone = f"{fmt_price(min(curr_price, ma20))} – {fmt_price(max(ssl, ma20 * 0.98))}"
     spot_short_target = fmt_price(max(period_high, curr_price * 1.12))
@@ -311,29 +294,73 @@ def compute_order_block_metrics(df: pd.DataFrame, symbol: str, market: str):
 
 async def scan_crypto_market():
     """
-    Auto-discovers ALL active Binance USDT pairs (sorted by 24h liquidity, top 120 active pairs)
-    and scans them concurrently in parallel batches.
+    Uses Binance Public Data Vision API (data-api.binance.vision) which works globally
+    including US cloud servers (Render) without HTTP 451 geo-restrictions, with Bybit fallback.
     """
-    exchange = ccxt.binance({"enableRateLimit": True})
     results = []
+    stable_bases = {"USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "EUR", "USD1", "RLUSD", "U"}
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get("https://data-api.binance.vision/api/v3/ticker/24hr")
+            if resp.status_code == 200:
+                tickers = resp.json()
+                usdt_pairs = []
+                for t in tickers:
+                    sym = t.get("symbol", "")
+                    if sym.endswith("USDT"):
+                        base = sym[:-4]
+                        qvol = float(t.get("quoteVolume", 0))
+                        if base not in stable_bases and qvol > 1_000_000:
+                            usdt_pairs.append((sym, base, qvol))
+
+                usdt_pairs.sort(key=lambda x: x[2], reverse=True)
+                top_pairs = usdt_pairs[:110]
+
+                sem = asyncio.Semaphore(20)
+
+                async def fetch_kline(raw_sym: str, base: str):
+                    async with sem:
+                        try:
+                            r = await client.get(
+                                "https://data-api.binance.vision/api/v3/klines",
+                                params={"symbol": raw_sym, "interval": "1d", "limit": 75}
+                            )
+                            if r.status_code != 200:
+                                return None
+                            rows = r.json()
+                            df = pd.DataFrame(rows, columns=[
+                                "Timestamp", "Open", "High", "Low", "Close", "Volume",
+                                "CloseTime", "QuoteVol", "Trades", "TakerBase", "TakerQuote", "Ignore"
+                            ])
+                            for col in ["Open", "High", "Low", "Close", "Volume"]:
+                                df[col] = df[col].astype(float)
+                            df["Timestamp"] = pd.to_datetime(df["Timestamp"], unit="ms")
+                            df.set_index("Timestamp", inplace=True)
+                            return compute_order_block_metrics(df, f"{base}/USDT", "CRYPTO")
+                        except Exception:
+                            return None
+
+                scanned = await asyncio.gather(*[fetch_kline(s, b) for s, b, _ in top_pairs])
+                results = [x for x in scanned if x is not None]
+                if results:
+                    return results
+    except Exception:
+        pass
+
+    # Fallback to KuCoin/OKX via CCXT if Binance Vision ever hiccups
+    exchange = ccxt.kucoin({"enableRateLimit": True})
     try:
         tickers = await exchange.fetch_tickers()
-        # Filter all active /USDT Spot & Futures pairs (excluding stablecoin-to-stablecoin)
-        stable_bases = {"USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "EUR", "USD1", "RLUSD", "U"}
-        usdt_pairs = []
-        for sym, t in tickers.items():
-            if sym.endswith("/USDT") and ":" not in sym:
-                base = sym.split("/")[0]
-                if base not in stable_bases and t.get("quoteVolume"):
-                    usdt_pairs.append((sym, float(t["quoteVolume"])))
+        pairs = [
+            (s, float(t.get("quoteVolume") or 0))
+            for s, t in tickers.items()
+            if s.endswith("/USDT") and s.split("/")[0] not in stable_bases
+        ]
+        pairs.sort(key=lambda x: x[1], reverse=True)
+        sem = asyncio.Semaphore(12)
 
-        # Sort by 24h USDT volume and take top 120 liquid Binance pairs (covers all Spot & Futures coins)
-        usdt_pairs.sort(key=lambda x: x[1], reverse=True)
-        selected_symbols = [sym for sym, _ in usdt_pairs[:120]]
-
-        sem = asyncio.Semaphore(15)
-
-        async def fetch_one(sym: str):
+        async def fetch_ccxt(sym: str):
             async with sem:
                 try:
                     ohlcv = await exchange.fetch_ohlcv(sym, timeframe="1d", limit=75)
@@ -344,9 +371,8 @@ async def scan_crypto_market():
                 except Exception:
                     return None
 
-        tasks = [fetch_one(sym) for sym in selected_symbols]
-        scanned = await asyncio.gather(*tasks)
-        results = [item for item in scanned if item is not None]
+        scanned = await asyncio.gather(*[fetch_ccxt(s) for s, _ in pairs[:90]])
+        results = [x for x in scanned if x is not None]
     finally:
         await exchange.close()
     return results
@@ -354,22 +380,26 @@ async def scan_crypto_market():
 
 def scan_equity_market(market_key: str):
     """
-    Scans ALL 95+ PSX (KSE-100) stocks or ALL 80+ World Stocks/Commodities/Forex in a single batch download.
+    Downloads PSX or World tickers in safe chunks of 25 to avoid Yahoo Finance rate limits.
     """
     symbols = PSX_ALL_SYMBOLS if market_key == "PSX" else WORLD_ALL_SYMBOLS
     results = []
-    try:
-        data = yf.download(symbols, period="6mo", interval="1d", group_by="ticker", progress=False, threads=True)
-        for sym in symbols:
-            try:
-                df = data[sym] if len(symbols) > 1 else data
-                item = compute_order_block_metrics(df, sym, market_key)
-                if item:
-                    results.append(item)
-            except Exception:
-                continue
-    except Exception:
-        pass
+    chunk_size = 25
+
+    for i in range(0, len(symbols), chunk_size):
+        chunk = symbols[i:i + chunk_size]
+        try:
+            data = yf.download(chunk, period="6mo", interval="1d", group_by="ticker", progress=False, threads=False)
+            for sym in chunk:
+                try:
+                    df = data[sym] if len(chunk) > 1 else data
+                    item = compute_order_block_metrics(df, sym, market_key)
+                    if item:
+                        results.append(item)
+                except Exception:
+                    continue
+        except Exception:
+            continue
     return results
 
 
@@ -392,6 +422,9 @@ async def fetch_market_news_and_ai_brief(market: str, top_bulls: list, top_bears
             continue
 
     api_key = os.getenv("ANTHROPIC_API_KEY")
+    if api_key and api_key.lower() in {"none", "skip", ""}:
+        api_key = None
+
     bull_names = ", ".join([f"{x['display']} (Entry {x['entry']})" for x in top_bulls[:3]])
     invest_names = ", ".join([f"{x['display']} ({x['invest_grade']})" for x in top_invest[:4]])
 
