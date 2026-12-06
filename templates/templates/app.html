@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terminal · OrderBlock.Pro (PSX · Binance · World)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    body { background-color: #06090f; color: #e2e8f0; }
+    .ob-card { background-color: #0c121d; border: 1px solid #1b2538; }
+    .ob-subcard { background-color: #070b12; border: 1px solid #172033; }
+    .scrollbar-thin::-webkit-scrollbar { width: 5px; height: 5px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #26334d; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen font-sans antialiased">
+
+  <!-- Top OrderBlock Terminal Bar -->
+  <header class="border-b border-slate-800/90 bg-[#090e17] sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-black text-xs">OB</div>
+        <div>
+          <span class="font-bold text-base tracking-tight text-white">OrderBlock</span>
+          <span class="text-emerald-400 font-bold text-base">.Pro</span>
+          <span class="ml-2 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700">{{ user_mode }}</span>
+        </div>
+      </div>
+
+      <!-- Market Switcher Tabs -->
+      <div class="flex bg-[#06090f] p-1 rounded-xl border border-slate-800">
+        <button onclick="switchMarket('CRYPTO')" id="tab-CRYPTO" class="market-tab px-4 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-600 text-white">
+          Binance Crypto
+        </button>
+        <button onclick="switchMarket('PSX')" id="tab-PSX" class="market-tab px-4 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white">
+          PSX (Pakistan)
+        </button>
+        <button onclick="switchMarket('WORLD')" id="tab-WORLD" class="market-tab px-4 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white">
+          World Stocks
+        </button>
+      </div>
+
+      <div class="flex items-center gap-3 text-xs">
+        <span id="last-updated" class="text-slate-400 font-mono text-[11px]">Syncing...</span>
+        <button onclick="toggleJournal()" class="px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 font-medium text-slate-200">
+          Journal
+        </button>
+        <a href="/logout" class="text-slate-400 hover:text-rose-400">Exit</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- OrderBlock.com Style Market Breadth & Dot Matrix Radar -->
+    <section class="ob-card rounded-2xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5 text-xs">
+        <div class="flex items-center gap-4">
+          <span class="font-bold tracking-wider text-slate-300 uppercase">Whole Market X-Ray</span>
+          <span class="text-emerald-400 font-bold">Bullish OB: <span id="bull-count">0</span></span>
+          <span class="text-rose-400 font-bold">Bearish OB: <span id="bear-count">0</span></span>
+          <span class="text-slate-400">Choppy (No Trade Zone): <span id="choppy-count">0</span></span>
+        </div>
+        <span class="text-[11px] text-amber-400/90">Click any ticker for Entry · SL · TP1/2/3 & Whale Risk Calculator</span>
+      </div>
+
+      <!-- Breadth Bar -->
+      <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden flex mb-3">
+        <div id="breadth-bull-bar" class="bg-emerald-500 transition-all duration-500" style="width: 40%"></div>
+        <div id="breadth-chop-bar" class="bg-slate-700 transition-all duration-500" style="width: 30%"></div>
+        <div id="breadth-bear-bar" class="bg-rose-500 transition-all duration-500" style="width: 30%"></div>
+      </div>
+
+      <!-- Visual Dot Matrix -->
+      <div id="dot-matrix" class="flex flex-wrap gap-1.5 items-center pt-1"></div>
+    </section>
+
+    <!-- Whale-Shield & AI News Catalyst Banner -->
+    <section class="ob-card rounded-2xl p-4 border-l-4 border-l-emerald-500">
+      <div class="flex items-center justify-between mb-1">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Whale Trap Shield & AI News Trend Skill</span>
+        <span class="text-[11px] text-slate-500 font-mono">1% Max Risk Rule Active</span>
+      </div>
+      <p id="ai-brief" class="text-xs sm:text-sm text-slate-200 leading-relaxed">Scanning order blocks, liquidity pools, and breaking headlines...</p>
+    </section>
+
+    <!-- 3-Column OrderBlock Board: Bullish | Bearish | News Wire -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- Strongest Bullish Order Blocks -->
+      <section class="lg:col-span-4 ob-card rounded-2xl p-4">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+          <div>
+            <h2 class="text-sm font-bold text-emerald-400 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> BULLISH ORDER BLOCKS
+            </h2>
+            <p class="text-[11px] text-slate-400">Demand Zones + Whale-Protected SL</p>
+          </div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">LONG</span>
+        </div>
+        <div id="bullish-list" class="space-y-2.5 max-h-[580px] overflow-y-auto scrollbar-thin pr-1"></div>
+      </section>
+
+      <!-- Strongest Bearish Order Blocks -->
+      <section class="lg:col-span-4 ob-card rounded-2xl p-4">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+          <div>
+            <h2 class="text-sm font-bold text-rose-400 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-rose-400 animate-pulse"></span> BEARISH ORDER BLOCKS
+            </h2>
+            <p class="text-[11px] text-slate-400">Supply Zones + Liquidity Sweep Setups</p>
+          </div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">SHORT</span>
+        </div>
+        <div id="bearish-list" class="space-y-2.5 max-h-[580px] overflow-y-auto scrollbar-thin pr-1"></div>
+      </section>
+
+      <!-- Live Market News & Catalyst Wire -->
+      <section class="lg:col-span-4 ob-card rounded-2xl p-4">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+          <div>
+            <h2 class="text-sm font-bold text-sky-400">LIVE NEWS & CATALYST WIRE</h2>
+            <p class="text-[11px] text-slate-400">Headlines scored for trend confirmation</p>
+          </div>
+        </div>
+        <div id="news-list" class="space-y-2.5 max-h-[580px] overflow-y-auto scrollbar-thin pr-1"></div>
+      </section>
+    </div>
+
+    <!-- Collapsible Trading Journal -->
+    <section id="journal-panel" class="hidden ob-card rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold">Disciplined Trade Journal</h3>
+        <button onclick="toggleJournal()" class="text-xs text-slate-400 hover:text-white">Close ✕</button>
+      </div>
+      <form onsubmit="addJournalTrade(event)" class="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
+        <input id="j-sym" required placeholder="Symbol (BTC / OGDC)" class="ob-subcard rounded-lg px-3 py-2 text-xs" />
+        <select id="j-side" class="ob-subcard rounded-lg px-3 py-2 text-xs">
+          <option value="LONG">LONG (Bull OB)</option>
+          <option value="SHORT">SHORT (Bear OB)</option>
+        </select>
+        <input id="j-entry" type="number" step="any" required placeholder="Entry Price" class="ob-subcard rounded-lg px-3 py-2 text-xs" />
+        <input id="j-exit" type="number" step="any" required placeholder="Exit / TP Hit" class="ob-subcard rounded-lg px-3 py-2 text-xs" />
+        <input id="j-note" placeholder="Did you follow SL?" class="ob-subcard rounded-lg px-3 py-2 text-xs" />
+        <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-bold py-2">Save Trade</button>
+      </form>
+      <div id="journal-entries" class="space-y-2 text-xs"></div>
+    </section>
+
+  </main>
+
+  <!-- Full Trade Execution, Risk Calculator & OrderBlock Chart Modal -->
+  <div id="chart-modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm hidden items-center justify-center z-50 p-3 overflow-y-auto">
+    <div class="ob-card w-full max-w-4xl rounded-2xl p-5 shadow-2xl my-auto">
+
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+        <div>
+          <div class="flex items-center gap-2.5">
+            <h3 id="m-title" class="text-lg font-bold text-white">BTC</h3>
+            <span id="m-badge" class="text-xs px-2.5 py-0.5 rounded font-bold">BULLISH OB</span>
+            <span id="m-rr" class="text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400 font-mono">R:R 1:2.5</span>
+          </div>
+          <p id="m-whale-msg" class="text-xs font-medium mt-1 text-sky-400"></p>
+        </div>
+        <button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold">Close ✕</button>
+      </div>
+
+      <!-- Exact Entry, Stop-Loss & Multi-Stage Take Profit Grid -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mb-4 text-xs">
+        <div class="ob-subcard p-3 rounded-xl border-l-2 border-l-emerald-400">
+          <span class="text-slate-400 block text-[11px]">LIMIT ENTRY (OB 50%)</span>
+          <span id="m-entry" class="font-mono font-bold text-sm text-emerald-400">--</span>
+        </div>
+        <div class="ob-subcard p-3 rounded-xl border-l-2 border-l-rose-500">
+          <span class="text-slate-400 block text-[11px]">WHALE-SAFE SL</span>
+          <span id="m-sl" class="font-mono font-bold text-sm text-rose-400">--</span>
+        </div>
+        <div class="ob-subcard p-3 rounded-xl border-l-2 border-l-sky-400">
+          <span class="text-slate-400 block text-[11px]">TP 1 (Book 50% + BE)</span>
+          <span id="m-tp1" class="font-mono font-bold text-sm text-sky-400">--</span>
+        </div>
+        <div class="ob-subcard p-3 rounded-xl border-l-2 border-l-amber-400">
+          <span class="text-slate-400 block text-[11px]">TP 2 (Liquidity Pool)</span>
+          <span id="m-tp2" class="font-mono font-bold text-sm text-amber-400">--</span>
+        </div>
+        <div class="ob-subcard p-3 rounded-xl border-l-2 border-l-purple-400">
+          <span class="text-slate-400 block text-[11px]">TP 3 (Trend Runner)</span>
+          <span id="m-tp3" class="font-mono font-bold text-sm text-purple-400">--</span>
+        </div>
+      </div>
+
+      <!-- Anti-Whale Position Size & Risk Management Calculator -->
+      <div class="ob-subcard rounded-xl p-3.5 mb-4 border border-indigo-500/30">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div>
+              <label class="block text-[10px] uppercase text-slate-400">Your Capital ($ / PKR)</label>
+              <input id="calc-capital" type="number" value="1000" oninput="recalcPosition()"
+                     class="w-28 bg-[#0c121d] border border-slate-700 rounded px-2.5 py-1 text-xs font-mono text-white" />
+            </div>
+            <div>
+              <label class="block text-[10px] uppercase text-slate-400">Max Risk % (Safe: 1%)</label>
+              <input id="calc-risk" type="number" step="0.5" value="1" oninput="recalcPosition()"
+                     class="w-20 bg-[#0c121d] border border-slate-700 rounded px-2.5 py-1 text-xs font-mono text-amber-400" />
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-4 text-xs">
+            <div>
+              <span class="text-slate-400 block text-[10px]">MAX LOSS IF SL HITS</span>
+              <span id="calc-loss" class="font-mono font-bold text-rose-400">$10.00</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block text-[10px]">EXACT POSITION SIZE</span>
+              <span id="calc-qty" class="font-mono font-bold text-white">-- Units</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block text-[10px]">PROFIT AT TP2</span>
+              <span id="calc-profit" class="font-mono font-bold text-emerald-400">+$25.00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Candlestick Chart with Entry, SL & TP Lines -->
+      <div id="tv-chart" class="w-full h-64 rounded-xl overflow-hidden border border-slate-800"></div>
+    </div>
+  </div>
+
+  <script>
+    let currentMarket = 'CRYPTO';
+    let selectedItem = null;
+    let chartInstance = null;
+
+    async function switchMarket(market) {
+      currentMarket = market;
+      document.querySelectorAll('.market-tab').forEach(btn => {
+        btn.classList.remove('bg-emerald-600', 'text-white');
+        btn.classList.add('text-slate-400');
+      });
+      const active = document.getElementById(`tab-${market}`);
+      active.classList.add('bg-emerald-600', 'text-white');
+      active.classList.remove('text-slate-400');
+      await loadBoard();
+    }
+
+    async function loadBoard() {
+      document.getElementById('last-updated').innerText = 'Scanning...';
+      try {
+        const res = await fetch(`/api/scan/${currentMarket}`);
+        const data = await res.json();
+        renderBoard(data);
+      } catch (e) {
+        document.getElementById('last-updated').innerText = 'Retrying...';
+      }
+    }
+
+    function renderBoard(data) {
+      document.getElementById('last-updated').innerText = `${data.updated_at}`;
+      document.getElementById('ai-brief').innerText = data.ai_brief;
+
+      const b = data.breadth;
+      const tot = Math.max(b.total, 1);
+      document.getElementById('bull-count').innerText = b.bullish;
+      document.getElementById('bear-count').innerText = b.bearish;
+      document.getElementById('choppy-count').innerText = b.choppy;
+      document.getElementById('breadth-bull-bar').style.width = `${(b.bullish / tot) * 100}%`;
+      document.getElementById('breadth-chop-bar').style.width = `${(b.choppy / tot) * 100}%`;
+      document.getElementById('breadth-bear-bar').style.width = `${(b.bearish / tot) * 100}%`;
+
+      const dotEl = document.getElementById('dot-matrix');
+      dotEl.innerHTML = (data.all_dots || []).map(d => {
+        const color = d.side === 'BULLISH' ? 'bg-emerald-500 text-black' :
+                      d.side === 'BEARISH' ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-400';
+        return `<button onclick='openChartModal(${JSON.stringify(d).replace(/'/g, "&#39;")})'
+                  class="px-2 py-0.5 rounded text-[10px] font-mono font-bold ${color} hover:opacity-80 transition">
+                  ${d.display}
+                </button>`;
+      }).join('');
+
+      renderSideList('bullish-list', data.bullish, true);
+      renderSideList('bearish-list', data.bearish, false);
+
+      const newsEl = document.getElementById('news-list');
+      newsEl.innerHTML = data.news.map(n => {
+        const badgeColor = n.sentiment === 'BULLISH' ? 'text-emerald-400 bg-emerald-500/10' :
+                           n.sentiment === 'BEARISH' ? 'text-rose-400 bg-rose-500/10' : 'text-slate-400 bg-slate-800';
+        return `
+          <a href="${n.link}" target="_blank" class="block p-3 rounded-xl ob-subcard hover:border-slate-600 transition">
+            <div class="flex items-center justify-between text-[10px] mb-1">
+              <span class="px-1.5 py-0.5 rounded font-bold ${badgeColor}">${n.sentiment}</span>
+              <span class="text-slate-500">${n.time}</span>
+            </div>
+            <p class="text-xs text-slate-200 font-medium leading-snug">${n.title}</p>
+          </a>
+        `;
+      }).join('') || '<p class="text-xs text-slate-500">No headlines available right now.</p>';
+    }
+
+    function renderSideList(containerId, items, isBull) {
+      const el = document.getElementById(containerId);
+      if (!items.length) {
+        el.innerHTML = `<p class="text-xs text-slate-500 py-8 text-center">Market choppy — no clean ${isBull ? 'Bullish' : 'Bearish'} Order Blocks. Capital protected!</p>`;
+        return;
+      }
+      el.innerHTML = items.map((item, idx) => `
+        <div onclick='openChartModal(${JSON.stringify(item).replace(/'/g, "&#39;")})'
+             class="cursor-pointer p-3 rounded-xl ob-subcard hover:border-slate-600 transition">
+          <div class="flex items-center justify-between mb-1.5">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-mono text-slate-500">0${idx + 1}</span>
+              <span class="font-bold text-sm text-white">${item.display}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-400 font-mono">1:${item.rr} RR</span>
+            </div>
+            <div class="text-right">
+              <span class="text-sm font-mono font-bold text-white">${item.price}</span>
+              <span class="ml-1.5 text-xs font-semibold ${item.change_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                ${item.change_pct >= 0 ? '+' : ''}${item.change_pct}%
+              </span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5 text-[10px] font-mono bg-[#0b101b] p-1.5 rounded-lg border border-slate-800/80">
+            <div><span class="text-slate-500">IN:</span> <span class="text-emerald-400 font-bold">${item.entry}</span></div>
+            <div><span class="text-slate-500">SL:</span> <span class="text-rose-400 font-bold">${item.sl}</span></div>
+            <div><span class="text-slate-500">TP2:</span> <span class="text-amber-400 font-bold">${item.tp2}</span></div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function openChartModal(item) {
+      selectedItem = item;
+      const modal = document.getElementById('chart-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      document.getElementById('m-title').innerText = `${item.display} (${item.market}) · Current: ${item.price}`;
+      const badge = document.getElementById('m-badge');
+      badge.innerText = `${item.side} OB`;
+      badge.className = `text-xs px-2.5 py-0.5 rounded font-bold ${item.side === 'BULLISH' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`;
+
+      document.getElementById('m-rr').innerText = `R:R 1:${item.rr} · ${item.trap}`;
+      document.getElementById('m-whale-msg').innerText = item.whale_warning;
+      document.getElementById('m-entry').innerText = item.entry;
+      document.getElementById('m-sl').innerText = `${item.sl} (-${item.sl_pct}%)`;
+      document.getElementById('m-tp1').innerText = item.tp1;
+      document.getElementById('m-tp2').innerText = item.tp2;
+      document.getElementById('m-tp3').innerText = item.tp3;
+
+      recalcPosition();
+
+      const chartContainer = document.getElementById('tv-chart');
+      chartContainer.innerHTML = '';
+      chartInstance = LightweightCharts.createChart(chartContainer, {
+        layout: { background: { color: '#06090f' }, textColor: '#94a3b8' },
+        grid: { vertLines: { color: '#151e30' }, horzLines: { color: '#151e30' } },
+        width: chartContainer.clientWidth,
+        height: 256
+      });
+
+      const candleSeries = chartInstance.addCandlestickSeries({
+        upColor: '#10b981', downColor: '#f43f5e', borderVisible: false,
+        wickUpColor: '#10b981', wickDownColor: '#f43f5e'
+      });
+
+      candleSeries.setData(item.candles.map((c, i) => ({
+        time: i + 1, open: c.o, high: c.h, low: c.l, close: c.c
+      })));
+
+      candleSeries.createPriceLine({ price: item.entry, color: '#10b981', lineWidth: 2, lineStyle: 0, title: 'ENTRY' });
+      candleSeries.createPriceLine({ price: item.sl, color: '#f43f5e', lineWidth: 2, lineStyle: 2, title: 'WHALE-SAFE SL' });
+      candleSeries.createPriceLine({ price: item.tp1, color: '#38bdf8', lineWidth: 1, lineStyle: 2, title: 'TP1 (50% Book)' });
+      candleSeries.createPriceLine({ price: item.tp2, color: '#f59e0b', lineWidth: 2, lineStyle: 0, title: 'TP2 (Target)' });
+      chartInstance.timeScale().fitContent();
+    }
+
+    function recalcPosition() {
+      if (!selectedItem) return;
+      const capital = parseFloat(document.getElementById('calc-capital').value) || 1000;
+      const riskPct = parseFloat(document.getElementById('calc-risk').value) || 1;
+      const maxLoss = capital * (riskPct / 100);
+      const stopDist = Math.abs(selectedItem.entry - selectedItem.sl);
+      const qty = stopDist > 0 ? (maxLoss / stopDist) : 0;
+      const rewardDist = Math.abs(selectedItem.tp2 - selectedItem.entry);
+      const estProfit = qty * rewardDist;
+
+      document.getElementById('calc-loss').innerText = `-${maxLoss.toFixed(2)}`;
+      document.getElementById('calc-qty').innerText = `${qty < 1 ? qty.toFixed(4) : qty.toFixed(2)} ${selectedItem.display}`;
+      document.getElementById('calc-profit').innerText = `+${estProfit.toFixed(2)}`;
+    }
+
+    function closeModal() {
+      const modal = document.getElementById('chart-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function toggleJournal() {
+      document.getElementById('journal-panel').classList.toggle('hidden');
+      renderJournal();
+    }
+
+    function addJournalTrade(e) {
+      e.preventDefault();
+      const trades = JSON.parse(localStorage.getItem('ob_journal') || '[]');
+      const entry = parseFloat(document.getElementById('j-entry').value);
+      const exit = parseFloat(document.getElementById('j-exit').value);
+      const side = document.getElementById('j-side').value;
+      const pnlPct = side === 'LONG' ? ((exit - entry) / entry) * 100 : ((entry - exit) / entry) * 100;
+      trades.unshift({
+        sym: document.getElementById('j-sym').value.toUpperCase(),
+        side, entry, exit,
+        pnl: pnlPct.toFixed(2),
+        note: document.getElementById('j-note').value,
+        date: new Date().toLocaleDateString()
+      });
+      localStorage.setItem('ob_journal', JSON.stringify(trades));
+      e.target.reset();
+      renderJournal();
+    }
+
+    function renderJournal() {
+      const trades = JSON.parse(localStorage.getItem('ob_journal') || '[]');
+      document.getElementById('journal-entries').innerHTML = trades.map(t => `
+        <div class="flex items-center justify-between p-2.5 rounded-lg ob-subcard">
+          <div><strong class="text-white">${t.sym}</strong> · <span class="${t.side === 'LONG' ? 'text-emerald-400' : 'text-rose-400'}">${t.side}</span> · ${t.note}</div>
+          <div class="font-mono ${parseFloat(t.pnl) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${t.pnl}% (${t.date})</div>
+        </div>
+      `).join('') || '<p class="text-slate-500">No logged trades yet.</p>';
+    }
+
+    loadBoard();
+    setInterval(loadBoard, 60000);
+  </script>
+</body>
+</html>
