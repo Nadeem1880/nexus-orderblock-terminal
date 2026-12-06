@@ -1,18 +1,68 @@
 import os
 import time
 import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
-from skills_engine import scan_crypto_market, scan_equity_market, fetch_market_news_and_ai_brief
-
-app = FastAPI(title="Nexus OrderBlock Terminal")
-app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "nexus-ob-super-secret-2026"))
-templates = Jinja2Templates(directory="templates")
+from skills_engine import scan_crypto_market, scan_equity_market_async, fetch_market_news_and_ai_brief
 
 CACHE = {}
-CACHE_TTL = 60  # 1-minute live refresh cycle
+CACHE_TTL = 120
+
+
+async def build_market_payload(market: str):
+    if market == "CRYPTO":
+        items = await scan_crypto_market()
+    else:
+        items = await scan_equity_market_async(market)
+
+    bullish = sorted([x for x in items if x["side"] == "BULLISH"], key=lambda x: x["strength"], reverse=True)
+    bearish = sorted([x for x in items if x["side"] == "BEARISH"], key=lambda x: x["strength"])
+    choppy_count = len([x for x in items if x["side"] == "CHOPPY"])
+
+    best_investments = sorted(items, key=lambda x: x["invest_score"], reverse=True)
+    short_term_spot = sorted(
+        [x for x in items if "SHORT-TERM" in x["spot_horizon"] or x["strength"] > 0.3],
+        key=lambda x: x["spot_short_upside"],
+        reverse=True
+    )
+
+    news_data = await fetch_market_news_and_ai_brief(market, bullish, bearish, best_investments)
+
+    payload = {
+        "market": market,
+        "updated_at": time.strftime("%H:%M:%S UTC", time.gmtime()),
+        "breadth": {
+            "bullish": len(bullish),
+            "bearish": len(bearish),
+            "choppy": choppy_count,
+            "total": len(items)
+        },
+        "bullish": bullish,
+        "bearish": bearish,
+        "best_investments": best_investments,
+        "short_term_spot": short_term_spot,
+        "all_dots": items,
+        "news": news_data["headlines"],
+        "ai_brief": news_data["ai_brief"]
+    }
+    if items:
+        CACHE[market] = {"ts": time.time(), "data": payload}
+    return payload
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    asyncio.create_task(build_market_payload("CRYPTO"))
+    asyncio.create_task(build_market_payload("PSX"))
+    yield
+
+
+app = FastAPI(title="Nexus OrderBlock Terminal", lifespan=lifespan)
+app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "nexus-ob-super-secret-2026"))
+templates = Jinja2Templates(directory="templates")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -63,33 +113,5 @@ async def get_market_board(market: str):
     if market in CACHE and (now - CACHE[market]["ts"] < CACHE_TTL):
         return JSONResponse(CACHE[market]["data"])
 
-    if market == "CRYPTO":
-        items = await scan_crypto_market()
-    else:
-        loop = asyncio.get_event_loop()
-        items = await loop.run_in_executor(None, scan_equity_market, market)
-
-    bullish = sorted([x for x in items if x["side"] == "BULLISH"], key=lambda x: x["strength"], reverse=True)
-    bearish = sorted([x for x in items if x["side"] == "BEARISH"], key=lambda x: x["strength"])
-    choppy_count = len([x for x in items if x["side"] == "CHOPPY"])
-
-    news_data = await fetch_market_news_and_ai_brief(market, bullish, bearish)
-
-    payload = {
-        "market": market,
-        "updated_at": time.strftime("%H:%M:%S UTC", time.gmtime()),
-        "breadth": {
-            "bullish": len(bullish),
-            "bearish": len(bearish),
-            "choppy": choppy_count,
-            "total": len(items)
-        },
-        "bullish": bullish,
-        "bearish": bearish,
-        "all_dots": items,
-        "news": news_data["headlines"],
-        "ai_brief": news_data["ai_brief"]
-    }
-
-    CACHE[market] = {"ts": now, "data": payload}
+    payload = await build_market_payload(market)
     return JSONResponse(payload)
